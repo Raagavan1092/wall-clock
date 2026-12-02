@@ -1011,7 +1011,10 @@ body.edit-mode #edit-bar { display: flex; }
   border: 1px solid var(--ring-stroke); background: rgba(232, 199, 122, 0.1); color: var(--gold-hi);
 }
 .es-step svg { width: 22px; height: 22px; stroke-width: 2.6; }
-.es-days { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; touch-action: pan-y; }
+/* The week's days ride on a track that slides inside a clipping box (swipe or week change). */
+.es-days { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: pan-y; }
+.es-track { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; will-change: transform; }
+.es-track.es-leaving { position: absolute; inset: 0; pointer-events: none; }
 .es-day {
   position: relative; min-width: 0; height: 52px; padding: 5px 0 9px; border-radius: 12px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;

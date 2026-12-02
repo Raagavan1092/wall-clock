@@ -653,8 +653,8 @@
     nowBtn.title = live ? "Showing live time" : "Back to live time";
     // The week (Sunday first) the day on show falls in. Day 0 of the count was a Thursday.
     const start = shown - ((shown % 7 + 7 + 4) % 7);
-    const days = document.getElementById("edit-days");
-    days.textContent = "";
+    const days = document.createElement("div");
+    days.className = "es-track";
     for (let i = 0; i < 7; i++) {
       const dn = start + i, d = new Date(dn * DAY_MS);
       const b = document.createElement("button");
@@ -670,12 +670,42 @@
       b.appendChild(wd); b.appendChild(num);
       days.appendChild(b);
     }
+    showWeek(days, start);
     // The month of the day on show, and which week of it (weeks run Sunday to Saturday;
     // the one holding the 1st is Week 1): "November · Week 4".
     const sd = new Date(shown * DAY_MS);
     const firstWd = (sd.getUTCDay() - (sd.getUTCDate() - 1) % 7 + 7) % 7;
     document.getElementById("edit-month").textContent =
       sd.toLocaleDateString("en-GB", { timeZone: "UTC", month: "long" }) + " \u00b7 Week " + Math.ceil((sd.getUTCDate() + firstWd) / 7);
+  }
+
+  // The week strip slides: a new week comes in from the side it lies on (a later week
+  // from the right), and a swipe drags the week with the finger before it goes.
+  let shownWeekStart = null, weekSlideFrom = 0;
+  function showWeek(track, start) {
+    const box = document.getElementById("edit-days");
+    const old = box.querySelector(".es-track");
+    const dir = weekSlideFrom || (shownWeekStart === null || start === shownWeekStart ? 0 : (start > shownWeekStart ? 1 : -1));
+    weekSlideFrom = 0;
+    shownWeekStart = start;
+    box.textContent = "";
+    box.appendChild(track);
+    if (!dir || !old || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Where the old week stood (it may have been dragged part-way), and the new one beside it.
+    const from = (parseFloat(old.dataset.x) || 0);
+    const w = box.clientWidth + 8;
+    track.style.transition = "none";
+    track.style.transform = "translateX(" + (from + dir * w) + "px)";
+    old.style.transition = "none";
+    old.classList.add("es-leaving");
+    old.style.transform = "translateX(" + from + "px)";
+    box.appendChild(old);
+    void track.offsetWidth;
+    const ease = "transform 0.26s cubic-bezier(0.22, 0.7, 0.3, 1)";
+    track.style.transition = ease; old.style.transition = ease;
+    track.style.transform = "translateX(0)";
+    old.style.transform = "translateX(" + (from - dir * w) + "px)";
+    setTimeout(function () { if (old.parentNode) old.remove(); track.style.transition = ""; }, 300);
   }
 
   function wireEditMode() {
@@ -687,6 +717,7 @@
       toggle.classList.toggle("on", on);
       toggle.setAttribute("aria-pressed", String(on));
       lastEditKey = null;
+      shownWeekStart = null; // opening the bar shows the week as it is, with no slide
       syncEditBar();
     }
     toggle.addEventListener("click", function () { setEdit(!editMode); });
@@ -703,14 +734,49 @@
     // stays put); a sideways swipe moves a week.
     const daysEl = document.getElementById("edit-days");
     let swipe = null, swiped = false;
-    daysEl.addEventListener("pointerdown", function (e) { swipe = { x: e.clientX, y: e.clientY }; swiped = false; });
-    daysEl.addEventListener("pointerup", function (e) {
-      if (!swipe) return;
-      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-      swipe = null;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; step(dx < 0 ? 7 : -7); }
+    function track() { return daysEl.querySelector(".es-track:not(.es-leaving)"); }
+    function dragTo(x) {
+      const t = track(); if (!t) return;
+      t.style.transition = "none";
+      t.style.transform = "translateX(" + x + "px)";
+      t.dataset.x = String(x);
+    }
+    function springBack() {
+      const t = track(); if (!t) return;
+      t.style.transition = "transform 0.22s cubic-bezier(0.22, 0.7, 0.3, 1)";
+      t.style.transform = "translateX(0)";
+      t.dataset.x = "0";
+    }
+    daysEl.addEventListener("pointerdown", function (e) {
+      swipe = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, dragging: false };
+      swiped = false;
     });
-    daysEl.addEventListener("pointercancel", function () { swipe = null; });
+    daysEl.addEventListener("pointermove", function (e) {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if (!swipe.dragging) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        swipe.dragging = true;
+        try { daysEl.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
+      }
+      dragTo(dx);
+    });
+    function endSwipe(e, cancelled) {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      const s = swipe; swipe = null;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      const fast = Math.abs(dx) > 25 && Math.abs(dx) / Math.max(1, e.timeStamp - s.t) > 0.4;
+      if (!cancelled && (Math.abs(dx) > Math.min(70, daysEl.clientWidth / 4) || fast) && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        swiped = true;
+        weekSlideFrom = dx < 0 ? 1 : -1;
+        step(dx < 0 ? 7 : -7);
+      } else {
+        if (s.dragging) swiped = true;
+        springBack();
+      }
+    }
+    daysEl.addEventListener("pointerup", function (e) { endSwipe(e, false); });
+    daysEl.addEventListener("pointercancel", function (e) { endSwipe(e, true); });
     daysEl.addEventListener("click", function (e) {
       if (swiped) { swiped = false; return; }
       const b = e.target.closest(".es-day");

@@ -461,55 +461,73 @@
     const customKindEl = h("div", { class: "al-seg", role: "radiogroup", "aria-label": "Time kind" });
     // In the Android app the numbers are vertical wheels (swipe to roll), like the system clock;
     // elsewhere plain number boxes. Both expose .input with .value and "input" events.
+    // The wheel goes round: after the last number comes 0 again (59, 00, 01 …). The numbers
+    // are laid out several times over; once the wheel comes to rest it is moved, unseen, by
+    // whole rounds back to the middle copy, so a swipe never reaches an end.
     function wheelInput(label, max) {
-      const ITEM = 44;
+      const ITEM = 44, N = max + 1;
+      const COPIES = Math.max(5, 2 * Math.ceil(300 / N / 2) + 1); // odd, ~150 numbers either side
+      const MID = (COPIES - 1) / 2;
       const box = h("div", { class: "al-wheel", role: "spinbutton", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": String(max), tabindex: "-1" });
       const list = h("div", { class: "al-wheel-list" });
       list.appendChild(h("div", { class: "al-wheel-pad" }));
       const items = [];
-      for (let i = 0; i <= max; i++) {
-        const it = h("div", { class: "al-wheel-item", text: i < 10 ? "0" + i : String(i) });
-        items.push(it); list.appendChild(it);
+      for (let c = 0; c < COPIES; c++) {
+        for (let i = 0; i <= max; i++) {
+          const it = h("div", { class: "al-wheel-item", text: i < 10 ? "0" + i : String(i) });
+          if (c !== MID) it.setAttribute("aria-hidden", "true");
+          items.push(it); list.appendChild(it);
+        }
       }
       list.appendChild(h("div", { class: "al-wheel-pad" }));
       box.appendChild(list);
       box.appendChild(h("div", { class: "al-wheel-band" }));
-      let value = 0, quiet = false, raf = 0, settle = 0;
+      let value = 0, quiet = false, raf = 0, settle = 0, lit = [];
       function fade() {
         raf = 0;
         const pos = list.scrollTop / ITEM;
-        for (let i = 0; i < items.length; i++) {
+        for (let k = 0; k < lit.length; k++) lit[k].style.opacity = "0";
+        lit = [];
+        const lo = Math.max(0, Math.floor(pos) - 3), hi = Math.min(items.length - 1, Math.ceil(pos) + 3);
+        for (let i = lo; i <= hi; i++) {
           const d = Math.abs(i - pos);
-          if (d > 3) { items[i].style.opacity = "0"; continue; }
+          if (d > 3) continue;
           items[i].style.opacity = String(Math.max(0.12, 1 - d * 0.38));
           items[i].style.transform = "scale(" + Math.max(0.7, 1 - d * 0.14).toFixed(2) + ")";
+          lit.push(items[i]);
         }
+      }
+      // Every number starts hidden; fade() lights the few near the band.
+      for (let i = 0; i < items.length; i++) items[i].style.opacity = "0";
+      function place(n) { // the middle copy's n, without a value event
+        quiet = true;
+        list.scrollTop = (MID * N + n) * ITEM;
+        fade();
+        setTimeout(function () { quiet = false; }, 120);
       }
       list.addEventListener("scroll", function () {
         if (!raf) raf = requestAnimationFrame(fade);
         if (quiet) return;
         clearTimeout(settle);
         settle = setTimeout(function () {
-          const v = Math.max(0, Math.min(max, Math.round(list.scrollTop / ITEM)));
+          const idx = Math.round(list.scrollTop / ITEM);
+          const v = ((idx % N) + N) % N;
+          // At rest on a snapped number: go back to the middle copy (same number, same look).
+          if (Math.abs(list.scrollTop - idx * ITEM) < 3 && Math.floor(idx / N) !== MID) place(v);
           if (v !== value) { value = v; box.dispatchEvent(new Event("input")); }
         }, 80);
       }, { passive: true });
       Object.defineProperty(box, "value", {
         get: function () { return String(value); },
         set: function (v) {
-          const n = Math.max(0, Math.min(max, Math.floor(Number(v)) || 0));
-          value = n; quiet = true;
-          list.scrollTop = n * ITEM;
-          fade();
-          setTimeout(function () { quiet = false; }, 120);
+          value = Math.max(0, Math.min(max, Math.floor(Number(v)) || 0));
+          place(value);
         },
       });
       requestAnimationFrame(fade);
       // A wheel in a hidden row can't scroll; put it at its value once it is shown.
       if (global.ResizeObserver) new ResizeObserver(function () {
-        if (box.offsetHeight && Math.abs(list.scrollTop - value * ITEM) > 1) {
-          quiet = true; list.scrollTop = value * ITEM; fade(); setTimeout(function () { quiet = false; }, 120);
-        }
+        if (box.offsetHeight && Math.abs(list.scrollTop - (MID * N + value) * ITEM) > 1) place(value);
       }).observe(box);
       return { input: box, field: h("div", { class: "al-time-field" }, h("span", { text: label }), box) };
     }
