@@ -42,6 +42,9 @@
     music: '<path d="M9 17.5V6.5l9-2v11"/><circle cx="6.8" cy="17.6" r="2.2"/><circle cx="15.8" cy="15.6" r="2.2"/>',
     skip: '<path d="M5 6.5l8 5.5-8 5.5z"/><path d="M17.5 6v12"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    chevron: '<path d="m9 6 6 6-6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    tag: '<path d="M4 12.6V5.5A1.5 1.5 0 0 1 5.5 4h7.1l7.4 7.4-8.6 8.6L4 12.6Z"/><circle cx="8.5" cy="8.5" r="1.3"/>',
   };
   function icon(name, cls) {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -438,12 +441,32 @@
     const clearBtn = h("button", { type: "button", class: "al-link", text: "Clear" });
     const selectedEl = h("div", { class: "al-selected" });
     const selectedTitle = h("span", { text: "Selected" });
+    const selectedHead = h("div", { class: "al-step plain al-selected-head" }, selectedTitle);
+    const selectedWrap = h("div", { class: "al-selected-wrap" }, selectedHead, selectedEl);
     const modeEl = h("div", { class: "al-seg", role: "radiogroup", "aria-label": "When to ring" });
-    const modeHint = h("p", { class: "al-hint" });
+    const modeHint = h("p", { class: "al-hint al-hint-extra" });
     const beforeEl = h("div", { class: "al-before" });
     const repeatEl = h("div", { class: "al-seg", role: "radiogroup", "aria-label": "Repeat" });
     const previewEl = h("div", { class: "al-preview", "aria-live": "polite" });
-    const saveBtn = h("button", { type: "button", class: "al-btn primary", text: editing ? "Save alarm" : "Set alarm" });
+    // On a phone the button also says when it rings ("in 12 min"); see schedulePreview.
+    const saveSub = h("span", { class: "al-btn-sub" });
+    const saveBtn = h("button", { type: "button", class: "al-btn primary" }, h("span", { class: "al-btn-main", text: editing ? "Save alarm" : "Set alarm" }), saveSub);
+    // Phone layout (the dialog's narrow breakpoint): an Event | Time switch at the top in place
+    // of the small link, the chosen events under the search box, and the alert settings folded
+    // into a row that opens a sheet. The PC layout is left as it is.
+    const phoneMq = global.matchMedia ? global.matchMedia("(max-width: 780px)") : null;
+    function phone() { return !!(phoneMq && phoneMq.matches); }
+    const kindSwitch = h("div", { class: "al-seg al-kind", role: "radiogroup", "aria-label": "Alarm for" });
+    const soundRowBtn = h("button", { type: "button", class: "al-fold", "data-fk": "fold-sound", "aria-haspopup": "dialog" });
+    const labelRowBtn = h("button", { type: "button", class: "al-fold al-label-row", "data-fk": "fold-label" });
+    const alertBox = h("div", { class: "al-alert-box" });
+    const sheetBody = h("div", { class: "al-sheet-body" });
+    const sheet = h("div", { class: "al-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Sound", hidden: true },
+      h("div", { class: "al-sheet-scrim" }),
+      h("div", { class: "al-sheet-card" },
+        h("div", { class: "al-sheet-head" }, h("span", { class: "al-sheet-grip" }), h("h3", { text: "Sound" }),
+          h("button", { type: "button", class: "al-sheet-done", text: "Done" })),
+        sheetBody));
     const searchInput = h("input", { type: "search", class: "al-search-input", placeholder: "Search - Rāhu, Ekādaśī, Rohiṇī, muhūrta…", "aria-label": "Search events", autocomplete: "off", spellcheck: "false" });
     const amountInput = h("input", { type: "number", class: "al-amount", min: "0", step: "any", inputmode: "decimal", "aria-label": "Amount of time before the start" });
     const labelInput = h("input", { type: "text", class: "al-text", maxlength: "60", placeholder: "Label (optional) - e.g. Start Ekādaśī vrata", "aria-label": "Label" });
@@ -529,7 +552,7 @@
       if (global.ResizeObserver) new ResizeObserver(function () {
         if (box.offsetHeight && Math.abs(list.scrollTop - (MID * N + value) * ITEM) > 1) place(value);
       }).observe(box);
-      return { input: box, field: h("div", { class: "al-time-field" }, h("span", { text: label }), box) };
+      return { input: box, field: h("div", { class: "al-time-field" }, h("span", { text: label.replace(/\s*\(.*\)$/, "") }), box) };
     }
     function timeInput(label, max) {
       if (global.AndroidAlarms) return wheelInput(label, max);
@@ -684,7 +707,7 @@
       selectedEl.innerHTML = "";
       selectedTitle.textContent = state.selected.size ? "Selected · " + state.selected.size : "Selected";
       if (!state.selected.size) {
-        selectedEl.appendChild(h("p", { class: "al-placeholder", text: "Pick one or more events on the left." }));
+        selectedEl.appendChild(h("p", { class: "al-placeholder", text: phone() ? "Pick one or more events above." : "Pick one or more events on the left." }));
         return;
       }
       const ids = Array.from(state.selected);
@@ -778,7 +801,7 @@
       const canPlay = kind !== "track" || !!trackInfo;
       return h("div", { class: "al-sound-row" + (on ? " on" : "") },
         h("button", { type: "button", role: "radio", "aria-checked": String(on), class: "al-sound-pick", "data-fk": "snd:" + kind,
-          onclick: function () { state.soundKind = kind; renderSound(); renderFoot(); } },
+          onclick: function () { state.soundKind = kind; renderSound(); renderFolds(); renderFoot(); } },
           h("span", { class: "al-radio" }),
           h("span", { class: "al-chip-text" }, h("span", { class: "al-chip-label", text: name }), sub ? h("span", { class: "al-sub", text: sub }) : null)),
         h("button", { type: "button", class: "al-play" + (playing ? " on" : ""), "data-fk": "play:" + kind, disabled: !canPlay,
@@ -802,7 +825,7 @@
     }
 
     const renderCustom = focusKept(function () {
-      segmented(customKindEl, [["time", "Time"], ["next", "Next"]], state.cwhen, function (k) { state.cwhen = k; renderAll(); });
+      segmented(customKindEl, phone() ? [["time", "At a time"], ["next", "After a while"]] : [["time", "Time"], ["next", "Next"]], state.cwhen, function (k) { state.cwhen = k; renderAll(); });
       segmented(cunitEl, [["hm", "Hr · Min"], ["gp", "Ghaṭī · Pala"]], state.cunit, function (k) { state.cunit = k; renderAll(); });
       const nx = state.cwhen === "next", gp = state.cunit === "gp";
       clockRow.hidden = nx || gp;
@@ -818,22 +841,44 @@
         : !gp
         ? "24-hour clock, " + (state.tz === "Asia/Kolkata" ? "Indian Standard Time" : "local time (" + VedicEngine.Zone.describe(Date.now(), state.tz) + ")") + ". Rings at this time " + (state.date ? "on that date." : "every day.")
         : "Counted from that day's sunrise (a ghaṭī is 24 min, a pala 24 s). Rings at this point of " + (state.date ? "the Vedic day that begins on that date." : "every Vedic day.");
+      // The ghaṭī note explains the count; the others only repeat what the summary below says.
+      customHint.classList.toggle("al-hint-extra", !gp || nx);
       customPane.classList.toggle("invalid", !customValid());
       dateInput.textContent = state.date ? new Date(state.date + "T00:00:00Z").toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "Any day";
     });
     function renderView() {
+      segmented(kindSwitch, [["event", "Event"], ["time", "Time"]], state.customOn ? "time" : "event", function (k) {
+        if ((k === "time") === state.customOn) return;
+        state.customOn = k === "time"; renderAll();
+        bodyEl.scrollTop = 0;
+      });
       customToggle.textContent = state.customOn ? "← Back to events" : "Or set a specific time…";
       customPane.hidden = !state.customOn;
       eventPane.hidden = state.customOn;
       eventConfig.hidden = state.customOn;
       repeatNum.textContent = state.customOn ? "2" : "3";
     }
-    function renderAll() { renderView(); renderCustom(); renderPicker(); renderSelected(); renderWhen(); renderSound(); renderFoot(); schedulePreview(); }
+    function renderFolds() {
+      const name = state.soundKind === "bell" ? "Temple bell" : state.soundKind === "track" ? (trackInfo ? trackInfo.name : "My track")
+        : ((Tunes.list.filter(function (t) { return "tune:" + t.id === state.soundKind; })[0] || {}).name || "Tune");
+      soundRowBtn.innerHTML = "";
+      soundRowBtn.appendChild(icon("bell"));
+      soundRowBtn.appendChild(h("span", { class: "al-fold-text" },
+        h("span", { class: "al-fold-title", text: "Sound" }),
+        h("span", { class: "al-fold-value", text: (state.sound ? name : "Silent") + " · Notification " + (state.notify ? "on" : "off") })));
+      soundRowBtn.appendChild(icon("chevron", "al-fold-go"));
+      labelRowBtn.innerHTML = "";
+      labelRowBtn.appendChild(icon("tag"));
+      labelRowBtn.appendChild(h("span", { class: "al-fold-text" }, h("span", { class: "al-fold-title", text: "Add a label" })));
+      labelRowBtn.appendChild(icon("plus", "al-fold-go"));
+    }
+    function renderAll() { renderView(); renderCustom(); renderPicker(); renderSelected(); renderWhen(); renderSound(); renderFolds(); renderFoot(); schedulePreview(); }
 
     // -- live preview of when it will actually ring --
     let previewTimer = null, previewToken = 0;
     function schedulePreview() {
       clearTimeout(previewTimer);
+      saveSub.textContent = "";
       const token = ++previewToken;
       if (state.customOn) {
         if (!customValid()) {
@@ -855,7 +900,8 @@
               icon("bell"),
               h("div", {},
                 h("strong", { text: "Rings " + fmtWhen(found[0].fire, now) + " " + VedicEngine.Zone.abbr(found[0].fire) }),
-                h("span", { text: "in " + span(found[0].fire - now) + " · " + found[0].detail }))));
+                h("span", {}, h("span", { class: "al-in", text: "in " + span(found[0].fire - now) + " · " }), found[0].detail))));
+            saveSub.textContent = "rings in " + span(found[0].fire - now);
             if (found.length > 1) {
               previewEl.appendChild(h("p", { class: "al-preview-then" }, "Then " + found.slice(1).map(function (f) { return fmtWhen(f.fire, now); }).join("  ·  ")));
             }
@@ -896,7 +942,8 @@
             icon("bell"),
             h("div", {},
               h("strong", { text: "Rings " + fmtWhen(first.fire, now) + " " + VedicEngine.Zone.abbr(first.fire) }),
-              h("span", { text: "in " + span(first.fire - now) + " · " + (first.detail || item.label) + " " + what + " at " + fmtHM(eventTime) + Alarms.dateNote(eventTime) }))));
+              h("span", {}, h("span", { class: "al-in", text: "in " + span(first.fire - now) + " · " }), (first.detail || item.label) + " " + what + " at " + fmtHM(eventTime) + Alarms.dateNote(eventTime)))));
+          saveSub.textContent = "rings in " + span(first.fire - now);
           if (found.length > 1) {
             previewEl.appendChild(h("p", { class: "al-preview-then" }, "Then " + found.slice(1).map(function (f) { return fmtWhen(f.fire, now); }).join("  ·  ")));
           }
@@ -938,7 +985,7 @@
       });
     });
     labelInput.addEventListener("input", function () { state.label = labelInput.value; });
-    soundBox.addEventListener("change", function () { state.sound = soundBox.checked; renderSound(); renderFoot(); });
+    soundBox.addEventListener("change", function () { state.sound = soundBox.checked; renderSound(); renderFolds(); renderFoot(); });
     fileInput.addEventListener("change", function () {
       const file = fileInput.files && fileInput.files[0];
       fileInput.value = "";
@@ -949,7 +996,7 @@
         state.soundKind = "track";
       }).catch(function (err) {
         trackMessage = err.message || "Could not use that file.";
-      }).then(function () { renderSound(); renderFoot(); });
+      }).then(function () { renderSound(); renderFolds(); renderFoot(); });
     });
     // Plays (or, if already playing, stops) a short preview of one sound.
     function previewSound(kind) {
@@ -972,7 +1019,7 @@
         Bell.preview();
       }
     }
-    notifyBox.addEventListener("change", function () { state.notify = notifyBox.checked; });
+    notifyBox.addEventListener("change", function () { state.notify = notifyBox.checked; renderFolds(); });
 
     function nudge(dir) {
       const step = state.offsetUnit === "min" && (state.offsetValue >= 15 || dir > 0 && state.offsetValue >= 10) ? 5 : 1;
@@ -986,9 +1033,9 @@
       // The date picker (a child of the Date field) handles its own keys.
       if (VedicEngine.DatePicker && VedicEngine.DatePicker.isOpen()) return;
       e.stopPropagation(); // the clock's own arrow/space shortcuts must not fire from in here
-      if (e.key === "Escape") { e.preventDefault(); close(); return; }
+      if (e.key === "Escape") { e.preventDefault(); if (!sheet.hidden) closeSheet(); else close(); return; }
       if (e.key !== "Tab") return;
-      const focusable = Array.from(modal.querySelectorAll("button, input, [href], select, textarea, [tabindex]:not([tabindex='-1'])"))
+      const focusable = Array.from((sheet.hidden ? modal : sheet).querySelectorAll("button, input, [href], select, textarea, [tabindex]:not([tabindex='-1'])"))
         .filter(function (n) { return !n.disabled && n.offsetParent !== null; });
       if (!focusable.length) return;
       const first = focusable[0], last = focusable[focusable.length - 1];
@@ -999,6 +1046,7 @@
 
     function close() {
       document.removeEventListener("keydown", onKey);
+      if (phoneMq) { if (phoneMq.removeEventListener) phoneMq.removeEventListener("change", layout); else phoneMq.removeListener(layout); }
       stopWatching.forEach(function (fn) { fn(); });
       Track.stop();
       Tunes.stop();
@@ -1020,6 +1068,7 @@
       close();
     });
 
+    let bodyEl = null;
     const modal = h("div", { class: "alarm-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "al-title" },
       h("div", { class: "al-backdrop", onclick: close }),
       h("div", { class: "al-card" },
@@ -1029,7 +1078,8 @@
             h("h2", { id: "al-title", text: editing ? "Edit alarm" : "Set alarm" }),
             h("p", { text: "Be alerted to any event on the clock - when it begins, when it ends, or ahead of time." })),
           h("button", { type: "button", class: "al-x", "aria-label": "Close", onclick: close }, icon("x"))),
-        h("div", { class: "al-body" },
+        kindSwitch,
+        bodyEl = h("div", { class: "al-body" },
           h("section", { class: "al-col al-pick" },
             customToggle,
             customPane,
@@ -1038,28 +1088,33 @@
             eventConfig,
             h("div", { class: "al-step" }, repeatNum, "Repeat"),
             repeatEl,
-            h("div", { class: "al-step plain" }, "Alert"),
-            h("div", { class: "al-toggles" },
-              h("label", { class: "al-toggle", for: "al-sound" }, soundBox, h("span", { class: "al-toggle-track" }),
-                h("span", { class: "al-toggle-text" }, h("span", { text: "Sound" }), h("span", { class: "al-sub", text: "Until dismissed" }))),
-              h("label", { class: "al-toggle", for: "al-notify" }, notifyBox, h("span", { class: "al-toggle-track" }),
-                h("span", { class: "al-toggle-text" }, h("span", { text: "Notification" }), notifyNote))),
-            soundPanel,
+            soundRowBtn,
+            alertBox,
+            labelRowBtn,
             labelInput)),
         h("footer", { class: "al-foot" },
           previewEl,
           h("div", { class: "al-actions" },
-            h("button", { type: "button", class: "al-btn", text: "Cancel", onclick: close }),
+            h("button", { type: "button", class: "al-btn al-cancel", text: "Cancel", onclick: close }),
             saveBtn)),
-        h("p", { class: "al-fineprint", text: "Alarms follow real time and ring while the clock is open on this device." })));
+        // In the Android app alarms are set with the phone and ring with the app closed, so this would mislead.
+        global.AndroidAlarms ? null : h("p", { class: "al-fineprint", text: "Alarms follow real time and ring while the clock is open on this device." }),
+        sheet));
+
+    alertBox.appendChild(h("div", { class: "al-step plain" }, "Alert"));
+    alertBox.appendChild(h("div", { class: "al-toggles" },
+      h("label", { class: "al-toggle", for: "al-sound" }, soundBox, h("span", { class: "al-toggle-track" }),
+        h("span", { class: "al-toggle-text" }, h("span", { text: "Sound" }), h("span", { class: "al-sub", text: "Until dismissed" }))),
+      h("label", { class: "al-toggle", for: "al-notify" }, notifyBox, h("span", { class: "al-toggle-track" }),
+        h("span", { class: "al-toggle-text" }, h("span", { text: "Notification" }), notifyNote))));
+    alertBox.appendChild(soundPanel);
 
     eventPane.appendChild(h("div", { class: "al-step" }, h("span", { class: "al-step-n", text: "1" }), "Event"));
     eventPane.appendChild(h("label", { class: "al-search" }, icon("search"), searchInput));
     eventPane.appendChild(tabsEl);
     eventPane.appendChild(h("div", { class: "al-tools" }, toolsHint, selectAllBtn, clearBtn));
     eventPane.appendChild(itemsEl);
-    eventConfig.appendChild(h("div", { class: "al-step plain" }, selectedTitle));
-    eventConfig.appendChild(selectedEl);
+    eventConfig.appendChild(selectedWrap);
     eventConfig.appendChild(h("div", { class: "al-step" }, h("span", { class: "al-step-n", text: "2" }), "When should it ring?"));
     eventConfig.appendChild(modeEl);
     eventConfig.appendChild(modeHint);
@@ -1077,6 +1132,48 @@
       h("span", { class: "al-before-word", text: "before" })));
     beforeEl.appendChild(presetsEl);
 
+    // -- phone layout: move the shared pieces to where the phone shows them --
+    const searchLabel = eventPane.querySelector(".al-search");
+    function layout() {
+      const ph = phone();
+      modal.classList.toggle("al-phone", ph);
+      if (ph) {
+        if (selectedWrap.previousSibling !== searchLabel) searchLabel.after(selectedWrap);
+        if (alertBox.parentNode !== sheetBody) sheetBody.appendChild(alertBox);
+      } else {
+        if (selectedWrap.parentNode !== eventConfig) eventConfig.insertBefore(selectedWrap, eventConfig.firstChild);
+        if (alertBox.parentNode !== soundRowBtn.parentNode) soundRowBtn.after(alertBox);
+        if (!sheet.hidden) closeSheet();
+      }
+      if (modal.isConnected) renderAll();
+    }
+    let sheetOpener = null;
+    function openSheet() {
+      sheetOpener = document.activeElement;
+      sheet.hidden = false;
+      requestAnimationFrame(function () {
+        sheet.classList.add("open");
+        const on = sheetBody.querySelector(".al-sound-row.on");
+        if (on) sheetBody.scrollTop = Math.max(0, on.offsetTop - sheetBody.clientHeight / 2);
+      });
+      sheet.querySelector(".al-sheet-done").focus({ preventScroll: true });
+    }
+    function closeSheet() {
+      sheet.classList.remove("open");
+      Tunes.stop(); Track.stop();
+      setTimeout(function () { if (!sheet.classList.contains("open")) sheet.hidden = true; }, 200);
+      if (sheetOpener && sheetOpener.focus && modal.contains(sheetOpener)) sheetOpener.focus({ preventScroll: true });
+    }
+    soundRowBtn.addEventListener("click", openSheet);
+    sheet.querySelector(".al-sheet-done").addEventListener("click", closeSheet);
+    sheet.querySelector(".al-sheet-scrim").addEventListener("click", closeSheet);
+    // "Add a label" opens the label field in its place.
+    const configCol = soundRowBtn.parentNode;
+    if (state.label) configCol.classList.add("label-open");
+    labelRowBtn.addEventListener("click", function () { configCol.classList.add("label-open"); labelInput.focus(); });
+    if (phoneMq) { if (phoneMq.addEventListener) phoneMq.addEventListener("change", layout); else phoneMq.addListener(layout); }
+    layout();
+
     document.addEventListener("keydown", onKey);
     stopWatching.push(Tunes.onChange(function () { if (modal.isConnected) renderSound(); }));
     stopWatching.push(Track.onChange(function () { if (modal.isConnected) renderSound(); }));
@@ -1086,7 +1183,8 @@
     Track.info().then(function (info) { trackInfo = info; renderSound(); renderFoot(); });
     showSelectedSound();
     requestAnimationFrame(function () { modal.classList.add("open"); });
-    (editing ? saveBtn : state.customOn ? tHour.input : searchInput).focus();
+    // On a phone, focusing the search box would pop the keyboard over the dialog.
+    (editing ? saveBtn : state.customOn ? tHour.input : phone() ? kindSwitch.querySelector(".on") : searchInput).focus({ preventScroll: true });
     // Keep the modal's own scroll areas from scrolling the page behind.
     modal.addEventListener("wheel", function (e) { e.stopPropagation(); }, { passive: true });
   }

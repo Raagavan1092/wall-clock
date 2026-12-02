@@ -1110,6 +1110,48 @@ const ok = (name, cond, extra) => { if (!cond) failures++; console.log((cond ? "
     ok("secondary yogas: five lanes shrink the clock face, two leave it whole", five.sec && /scale\(0\.88\d*\)/.test(five.tf) && two.tf === "", JSON.stringify([five, two]));
   }
 
+  // 9. Set alarm on a phone: an Event | Time switch instead of the small link, the chosen events under
+  //    the search box, the sound folded into a row that opens a sheet, Set saying when it rings.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const loc = { name: "Chennai", latitude: 13.08, longitude: 80.27, elevation: 6 };
+      localStorage.setItem("vedicWallClock.defaultLocation.v1", JSON.stringify(loc));
+      localStorage.setItem("vedicWallClock.settings.v1", JSON.stringify({ location: loc }));
+    });
+    await page.goto(base + "/index.html");
+    await page.waitForSelector("#dial text", { state: "attached", timeout: 20000 });
+    await page.evaluate(() => VedicEngine.AlarmUI.openDialog(null, document.body));
+    await page.waitForTimeout(300);
+    ok("phone alarm: Event | Time switch shown, the small link hidden", await page.evaluate(() =>
+      document.querySelector(".al-kind").offsetHeight > 40 && !document.querySelector(".al-custom-toggle").offsetParent &&
+      document.querySelector(".al-kind .on").textContent === "Event"));
+    await page.click(".al-chip >> nth=0");
+    await page.waitForTimeout(600);
+    ok("phone alarm: the chosen event sits under the search box; Set says when it rings", await page.evaluate(() =>
+      document.querySelector(".al-search").nextElementSibling.querySelector(".al-pill") !== null &&
+      /^rings in /.test(document.querySelector(".al-btn-sub").textContent)));
+    ok("phone alarm: sound settings folded into a row, its sheet closed", await page.evaluate(() =>
+      document.querySelector(".al-sheet").hidden && !!document.querySelector(".al-sheet-body .al-toggles") && /Temple bell/.test(document.querySelector(".al-fold").textContent)));
+    await page.click(".al-fold >> nth=0");
+    await page.waitForTimeout(350);
+    await page.click(".al-sheet-body .al-sound-row >> nth=2");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(350);
+    ok("phone alarm: picking a tune in the sheet shows on the row; Esc closes only the sheet", await page.evaluate(() =>
+      document.querySelector(".al-sheet").hidden && !!document.querySelector(".alarm-modal") && !/Temple bell/.test(document.querySelector(".al-fold").textContent)));
+    await page.click(".al-kind .al-seg-btn >> nth=1");
+    await page.waitForTimeout(300);
+    ok("phone alarm: Time shows the time view with plain-worded kinds", await page.evaluate(() =>
+      !document.querySelector(".al-custom-pane").hidden && document.querySelector(".al-event-pane").hidden &&
+      document.querySelector(".al-custom-pane .al-seg").textContent === "At a timeAfter a while"));
+    ok("phone alarm: no page errors", errors.length === 0, errors.join("; "));
+    await ctx.close();
+  }
+
   await browser.close();
   server.close();
   console.log(failures ? failures + " FAILED" : "ALL PASSED");
